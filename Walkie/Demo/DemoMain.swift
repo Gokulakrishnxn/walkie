@@ -536,6 +536,7 @@ struct FriendsScreen: View {
     @Environment(DemoStore.self) private var store
     @State private var number = ""
     @State private var copied = false
+    @State private var addedNote: String?
 
     var body: some View {
         ScrollView {
@@ -582,7 +583,7 @@ struct FriendsScreen: View {
                 .padding(.top, 16)
                 .enter(0.06)
 
-                SectionLabel("Add by phone number").padding(.top, 20)
+                SectionLabel("Add a friend").padding(.top, 20)
                 HStack(spacing: 8) {
                     HStack(spacing: 8) {
                         Text(store.countryCode).font(.walkie(16, .heavy)).foregroundStyle(W.muted)
@@ -602,6 +603,28 @@ struct FriendsScreen: View {
                     .buttonStyle(SpringPress())
                 }
                 .padding(.top, 8).enter(0.14)
+
+                Button(action: pickContacts) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "person.crop.circle.badge.plus")
+                            .font(.system(size: 18, weight: .semibold)).foregroundStyle(W.ink)
+                            .frame(width: 40, height: 40)
+                            .background(W.lime, in: Circle())
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Choose from contacts").font(.walkie(16, .heavy)).foregroundStyle(W.ink)
+                            Text(addedNote ?? "Only the people you pick are added")
+                                .font(.walkie(13, .bold)).foregroundStyle(addedNote == nil ? W.muted : W.live)
+                                .contentTransition(.opacity)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)).foregroundStyle(W.muted)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(W.line, lineWidth: 1.5))
+                }
+                .buttonStyle(SpringPress())
+                .padding(.top, 10).enter(0.18)
 
                 HStack(alignment: .firstTextBaseline) {
                     Text("Your friends").font(.walkie(20, .black)).foregroundStyle(W.ink)
@@ -643,5 +666,27 @@ struct FriendsScreen: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.refresh() }
         .background(W.bg.ignoresSafeArea())
+    }
+
+    private func pickContacts() {
+        #if canImport(UIKit)
+        ContactPicker.present(countryCode: store.countryCode) { picked in
+            var added = 0
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
+                for p in picked where store.add(name: p.name, phone: p.phone, photo: p.photo) { added += 1 }
+            }
+            guard !picked.isEmpty else { return }
+            UINotificationFeedbackGenerator().notificationOccurred(added > 0 ? .success : .warning)
+            withAnimation {
+                addedNote = added == 0 ? "Already on your list"
+                    : added == 1 ? "Added \(picked.first!.name.split(separator: " ").first ?? "")"
+                    : "Added \(added) friends"
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                withAnimation { addedNote = nil }
+            }
+        }
+        #endif
     }
 }

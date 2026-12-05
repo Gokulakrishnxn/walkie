@@ -3,6 +3,7 @@ import Observation
 #if canImport(UIKit)
 import UIKit
 import AudioToolbox
+import ContactsUI
 #endif
 
 // MARK: - Demo data
@@ -66,10 +67,21 @@ final class DemoStore {
     func add(number: String) {
         let digits = number.filter(\.isNumber)
         guard digits.count >= 6 else { return }
-        let palette = [Color(hex: 0xE8477C), Color(hex: 0x0FA3A3), Color(hex: 0xE0A100)]
-        friends.append(DemoFriend(name: "New friend", color: palette[friends.count % 3],
-                                  phone: "\(countryCode) \(digits)", online: false, unread: 0,
-                                  lastLength: 0, note: "Added just now"))
+        add(name: "New friend", phone: "\(countryCode) \(digits)")
+    }
+
+    /// Adds a friend unless someone with the same number is already on the list.
+    /// Returns false for a duplicate.
+    @discardableResult
+    func add(name: String, phone: String, photo: Data? = nil) -> Bool {
+        let digits = phone.filter(\.isNumber)
+        guard digits.count >= 6 else { return false }
+        if friends.contains(where: { $0.phone.filter(\.isNumber).hasSuffix(digits.suffix(8)) }) { return false }
+        let palette = [Color(hex: 0xE8477C), Color(hex: 0x0FA3A3), Color(hex: 0xE0A100), Color(hex: 0xA99BD9), Color(hex: 0xA6D8CC)]
+        friends.append(DemoFriend(name: name, color: palette[friends.count % palette.count],
+                                  phone: phone, online: false, unread: 0,
+                                  lastLength: 0, note: "Added just now", photo: photo))
+        return true
     }
 
     // MARK: Live channel
@@ -157,6 +169,8 @@ struct DemoFriend: Identifiable, Hashable {
     var lastLength: TimeInterval
     var note: String
     var art: AvatarArt? = nil
+    /// Picture copied from the phone's contact card, if it had one.
+    var photo: Data? = nil
     var initial: String { String(name.prefix(1)) }
 
     static let samples: [DemoFriend] = [
@@ -275,6 +289,10 @@ struct InitialAvatar: View {
     var body: some View {
         if let art = friend.art {
             IllustratedAvatar(art: art).frame(width: size, height: size)
+        } else if let data = friend.photo, let image = UIImage(data: data) {
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(Circle())
         } else {
             Text(friend.initial)
                 .font(.system(size: size * 0.42, weight: .semibold))
@@ -582,3 +600,59 @@ enum Beep {
         #endif
     }
 }
+
+#if canImport(UIKit)
+/// Opens the system contact picker. It runs in its own process, so Walkie sees only
+/// the people you tap and needs no Contacts permission.
+@MainActor
+final class ContactPicker: NSObject, CNContactPickerDelegate {
+    struct Picked { let name: String; let phone: String; let photo: Data? }
+
+    private static var current: ContactPicker?
+    private let onPick: ([Picked]) -> Void
+    private let countryCode: String
+
+    private init(countryCode: String, onPick: @escaping ([Picked]) -> Void) {
+        self.countryCode = countryCode
+        self.onPick = onPick
+    }
+
+    static func present(countryCode: String, onPick: @escaping ([Picked]) -> Void) {
+        let picker = CNContactPickerViewController()
+        picker.displayedPropertyKeys = [CNContactPhoneNumbersKey]
+        picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0")
+        let coordinator = ContactPicker(countryCode: countryCode, onPick: onPick)
+        picker.delegate = coordinator
+        current = coordinator
+        topController()?.present(picker, animated: true)
+    }
+
+    private static func topController() -> UIViewController? {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+        var top = window?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        return top
+    }
+
+    nonisolated func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
+        MainActor.assumeIsolated {
+            onPick(contacts.compactMap(picked))
+            Self.current = nil
+        }
+    }
+
+    nonisolated func contactPickerDidCancel(_ picker: CNContactPickerViewController) {
+        MainActor.assumeIsolated { Self.current = nil }
+    }
+
+    private func picked(_ contact: CNContact) -> Picked? {
+        guard let raw = contact.phoneNumbers.first?.value.stringValue else { return nil }
+        let name = CNContactFormatter.string(from: contact, style: .fullName) ?? "New friend"
+        let phone = raw.hasPrefix("+") ? raw : "\(countryCode) \(raw)"
+        return Picked(name: name, phone: phone, photo: contact.thumbnailImageData)
+    }
+}
+#endif
