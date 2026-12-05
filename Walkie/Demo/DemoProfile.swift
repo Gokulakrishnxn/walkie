@@ -166,9 +166,9 @@ struct ProfileScreen: View {
                 .enter(0.14)
 
             HStack(spacing: 10) {
-                stat("\(store.friends.count)", "Friends")
-                stat("\(store.clips.filter(\.mine).count + 123)", "Clips sent")
-                stat("42m", "Talk time")
+                stat(store.friends.count, "Friends")
+                stat(store.clips.filter(\.mine).count + 123, "Clips sent")
+                stat(42, "Talk time", suffix: "m")
             }
             .padding(.top, 24)
             .enter(0.18)
@@ -177,14 +177,16 @@ struct ProfileScreen: View {
         .padding(.top, 64)
         .padding(.bottom, 24)
         .background {
-            AuroraBackground()
-                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
+            Stretchy {
+                AuroraBackground()
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
+            }
         }
     }
 
-    private func stat(_ value: String, _ label: String) -> some View {
+    private func stat(_ value: Int, _ label: String, suffix: String = "") -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.system(size: 22, weight: .bold)).monospacedDigit().contentTransition(.numericText())
+            CountUpText(value: value, suffix: suffix).font(.system(size: 22, weight: .bold))
             Text(label).font(.system(size: 13, weight: .medium)).opacity(0.85)
         }
         .foregroundStyle(.white)
@@ -224,6 +226,7 @@ struct ProfileScreen: View {
         }
         .padding(.top, 26)
         .enter(delay)
+        .scrollFade()
     }
 
     private var divider: some View {

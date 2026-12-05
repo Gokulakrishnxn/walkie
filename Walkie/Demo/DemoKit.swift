@@ -313,7 +313,7 @@ struct BubbleMark: View {
 
 // MARK: - Motion
 
-/// Slides and fades a view in once, after `delay`. Skipped when Reduce Motion is on.
+/// Slides and fades a view in after `delay`, again each time its tab comes back. Skipped when Reduce Motion is on.
 struct Enter: ViewModifier {
     let delay: Double
     var y: CGFloat = 16
@@ -326,6 +326,10 @@ struct Enter: ViewModifier {
             .offset(y: shown || reduceMotion ? 0 : y)
             .onAppear {
                 withAnimation(.spring(response: 0.6, dampingFraction: 0.82).delay(delay)) { shown = true }
+            }
+            .onDisappear {
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { shown = false }
             }
     }
 }
@@ -342,6 +346,10 @@ struct PopIn: ViewModifier {
             .opacity(shown || reduceMotion ? 1 : 0)
             .onAppear {
                 withAnimation(.spring(response: 0.55, dampingFraction: 0.55).delay(delay)) { shown = true }
+            }
+            .onDisappear {
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { shown = false }
             }
     }
 }
@@ -364,12 +372,84 @@ struct Bob: ViewModifier {
     }
 }
 
+/// Rows ease back and shrink a little as they scroll off the top or bottom edge.
+struct ScrollFade: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.scrollTransition(.interactive(timingCurve: .easeOut)) { view, phase in
+            view
+                .opacity(phase.isIdentity || reduceMotion ? 1 : 0.35)
+                .scaleEffect(phase.isIdentity || reduceMotion ? 1 : 0.94)
+                .blur(radius: phase.isIdentity || reduceMotion ? 0 : 1.5)
+        }
+    }
+}
+
+/// A soft, slow "breathing" scale and glow for an idle call to action.
+struct Breathe: ViewModifier {
+    var active: Bool
+    var color: Color = .white
+    @State private var inhale = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let on = active && !reduceMotion
+        content
+            .scaleEffect(on && inhale ? 1.04 : 1)
+            .background {
+                Circle().fill(color.opacity(on ? (inhale ? 0.22 : 0.06) : 0))
+                    .scaleEffect(on && inhale ? 1.35 : 1.05)
+                    .blur(radius: 10)
+            }
+            .onAppear {
+                withAnimation(.easeInOut(duration: 1.8).repeatForever()) { inhale = true }
+            }
+    }
+}
+
+/// A full-bleed header background that stretches when the scroll view is pulled down.
+struct Stretchy<Background: View>: View {
+    @ViewBuilder var background: Background
+
+    var body: some View {
+        GeometryReader { g in
+            let pull = max(0, g.frame(in: .scrollView).minY)
+            background
+                .frame(width: g.size.width, height: g.size.height + pull)
+                .offset(y: -pull)
+        }
+    }
+}
+
+/// A number that counts up from zero when it first appears, then rolls on changes.
+struct CountUpText: View {
+    let value: Int
+    var suffix = ""
+    @State private var shown = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Text("\(shown)\(suffix)")
+            .monospacedDigit()
+            .contentTransition(.numericText(value: Double(shown)))
+            .onAppear {
+                if reduceMotion { shown = value; return }
+                withAnimation(.spring(response: 0.9, dampingFraction: 0.9).delay(0.25)) { shown = value }
+            }
+            .onDisappear { shown = 0 }
+            .onChange(of: value) { _, new in withAnimation(.snappy) { shown = new } }
+    }
+}
+
 extension View {
     func enter(_ delay: Double = 0, y: CGFloat = 16) -> some View { modifier(Enter(delay: delay, y: y)) }
     func popIn(_ delay: Double = 0) -> some View { modifier(PopIn(delay: delay)) }
     func bob(_ amount: CGFloat = 8, period: Double = 2, delay: Double = 0) -> some View {
         modifier(Bob(amount: amount, period: period, delay: delay))
     }
+    func scrollFade() -> some View { modifier(ScrollFade()) }
+    func breathe(_ active: Bool, color: Color = .white) -> some View { modifier(Breathe(active: active, color: color)) }
 }
 
 /// Springs down a touch while pressed.

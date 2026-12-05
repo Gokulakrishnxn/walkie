@@ -102,6 +102,7 @@ struct HomeScreen: View {
                         }
                         .buttonStyle(SpringPress())
                         .popIn(0.15 + Double(i) * 0.05)
+                        .scrollFade()
                     }
                 }
                 .padding(.horizontal, 20)
@@ -113,8 +114,10 @@ struct HomeScreen: View {
         .padding(.top, 64)
         .padding(.bottom, 24)
         .background {
-            AuroraBackground()
-                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
+            Stretchy {
+                AuroraBackground()
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
+            }
         }
     }
 
@@ -127,6 +130,7 @@ struct HomeScreen: View {
                     HStack(spacing: 10) {
                         Image(systemName: "play.fill").font(.system(size: 12, weight: .bold))
                         Text("Play \(store.unreadTotal) new clips").font(.system(size: 15, weight: .semibold))
+                            .contentTransition(.numericText(value: Double(store.unreadTotal)))
                         Spacer()
                         Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).opacity(0.5)
                     }
@@ -142,6 +146,7 @@ struct HomeScreen: View {
                 Button { store.open(f) } label: { row(f) }
                     .buttonStyle(SpringPress())
                     .enter(0.24 + Double(i) * 0.05)
+                    .scrollFade()
             }
         }
     }
@@ -166,6 +171,7 @@ struct HomeScreen: View {
                 Text(f.note).font(.system(size: 12, weight: .regular)).foregroundStyle(.white.opacity(0.45))
                 if f.unread > 0 {
                     Text("\(f.unread)").font(.system(size: 12, weight: .bold)).foregroundStyle(W.ink)
+                        .contentTransition(.numericText(value: Double(f.unread)))
                         .frame(minWidth: 22, minHeight: 22)
                         .background(.white, in: Capsule())
                 } else {
@@ -250,6 +256,7 @@ struct TalkScreen: View {
             Spacer()
             Button {} label: {
                 Image(systemName: "bell").font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+                    .symbolEffect(.bounce, value: store.unreadTotal)
                     .frame(width: 44, height: 44).background(.white.opacity(0.1), in: Circle())
                     .overlay(alignment: .topTrailing) {
                         if store.unreadTotal > 0 { Circle().fill(W.lime).frame(width: 9, height: 9).offset(x: -9, y: 9) }
@@ -520,6 +527,7 @@ struct TalkScreen: View {
                 .frame(width: 88, height: 88)
                 .overlay(Image(systemName: "mic.fill").font(.system(size: 30, weight: .medium)).foregroundStyle(pressing ? .white : W.ink))
                 .shadow(color: (pressing ? W.lavender : .white).opacity(0.35), radius: 20, y: 6)
+                .breathe(!pressing)
                 .scaleEffect(pressing ? 0.92 : 1)
                 .animation(.spring(response: 0.25, dampingFraction: 0.55), value: pressing)
                 .gesture(
