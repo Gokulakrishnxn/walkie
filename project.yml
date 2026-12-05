@@ -1,0 +1,45 @@
+name: Walkie
+options:
+  bundleIdPrefix: app.walkie
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+packages:
+  Supabase:
+    url: https://github.com/supabase/supabase-swift
+    from: 2.5.0
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+targets:
+  Walkie:
+    type: application
+    platform: iOS
+    sources:
+      - path: Walkie
+    dependencies:
+      - package: Supabase
+    info:
+      path: Walkie/Info.plist
+      properties:
+        CFBundleDisplayName: Walkie
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSMicrophoneUsageDescription: Walkie records your voice while you hold the talk button.
+        NSPhotoLibraryUsageDescription: Choose a photo for your Walkie profile.
+        SUPABASE_HOST: $(SUPABASE_HOST)
+        SUPABASE_ANON_KEY: $(SUPABASE_ANON_KEY)
+        CFBundleURLTypes:
+          - CFBundleURLName: app.walkie.invite
+            CFBundleURLSchemes: [walkie]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.walkie.ios
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGNING_ALLOWED: "NO"
+        GENERATE_INFOPLIST_FILE: "NO"

@@ -1,0 +1,5 @@
+// Shared build settings. Real keys live in Secrets.xcconfig (git-ignored).
+// Without them the app runs in demo mode on sample data.
+SUPABASE_HOST =
+SUPABASE_ANON_KEY =
+#include? "Secrets.xcconfig"
