@@ -97,7 +97,8 @@ final class VoiceStore {
     }
 
     func thread(with friend: UUID) -> [VoiceMessage] {
-        threads[friend] ?? recent.filter { me.map { m in $0.peer(of: m) } == friend }
+        guard let me else { return threads[friend] ?? [] }
+        return threads[friend] ?? recent.filter { $0.peer(of: me) == friend }
     }
 
     func unplayedCount(from friend: UUID) -> Int {
