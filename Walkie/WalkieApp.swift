@@ -28,7 +28,8 @@ struct RootView: View {
     var body: some View {
         Group {
             if !Backend.isConfigured {
-                SetupNeededView()
+                // No Supabase keys yet: run the full design on sample data.
+                DemoRoot()
             } else {
                 switch session.phase {
                 case .loading:      LoadingView()
