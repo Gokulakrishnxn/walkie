@@ -4,16 +4,29 @@ import { Logo } from "./brand/Logo";
 
 export function SiteFooter() {
   return (
-    <footer className="flex flex-col items-center gap-4 px-4 py-8 text-sm text-muted sm:flex-row sm:justify-between sm:px-8">
-      <Link href="/" aria-label="Walkie home">
-        <Logo height={24} />
-      </Link>
-      <nav aria-label="Footer" className="flex gap-6">
-        <Link href="/privacy" className="transition-colors hover:text-ink">Privacy</Link>
-        <Link href="/terms" className="transition-colors hover:text-ink">Terms</Link>
-        <Link href="/contact" className="transition-colors hover:text-ink">Contact</Link>
-      </nav>
-      <span>© 2026 Walkie</span>
+    <footer className="px-4 py-8 text-sm text-muted sm:px-8">
+      <div className="flex flex-col items-center gap-4 sm:flex-row sm:justify-between">
+        <Link href="/" aria-label="Walkie home" className="sm:w-40">
+          <Logo height={24} />
+        </Link>
+        <nav aria-label="Footer" className="flex gap-6">
+          <Link href="/privacy" className="transition-colors hover:text-ink">Privacy</Link>
+          <Link href="/terms" className="transition-colors hover:text-ink">Terms</Link>
+          <Link href="/contact" className="transition-colors hover:text-ink">Contact</Link>
+        </nav>
+        <span className="sm:w-40 sm:text-right">© 2026 Walkie</span>
+      </div>
+      <p className="mt-6 border-t border-line pt-5 text-center">
+        Designed &amp; developed by{" "}
+        <a
+          href="https://github.com/Gokulakrishnxn"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold text-ink transition-opacity hover:opacity-70"
+        >
+          Gokulakrishnan
+        </a>
+      </p>
     </footer>
   );
 }
