@@ -302,7 +302,7 @@ function MoreForYou() {
 const steps = [
   { n: "01", title: "Sign up with your number", body: "Pick your country, type your number and name, then confirm with a 6-digit code." },
   { n: "02", title: "Invite your people", body: "Send a link over any chat, or add friends who are already on Walkie by their number." },
-  { n: "03", title: "Hold and talk", body: "Tap a friend, hold the big blue button, let go. They hear you in a second." },
+  { n: "03", title: "Hold and talk", body: "Pick a friend, hold the PUSH button, let go. They hear you in about a second." },
 ];
 
 function HowItWorks() {
