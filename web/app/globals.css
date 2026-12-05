@@ -115,6 +115,16 @@ body {
   100% { transform: scale(1.35); opacity: 0; }
 }
 
+/* Talk screen radio rings in the hero phone. */
+.radio-pulse {
+  animation: radio 2.4s ease-out infinite;
+}
+
+@keyframes radio {
+  0% { transform: scale(1); opacity: 0.5; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+
 details > summary::-webkit-details-marker { display: none; }
 
 /* Long-form text on Privacy / Terms. */
@@ -130,7 +140,8 @@ details > summary::-webkit-details-marker { display: none; }
 details[open] .faq-sign { rotate: 45deg; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sticker, .ptt-ring, .enter, .eq > span, .wave-hi { animation: none; }
+  .sticker, .ptt-ring, .radio-pulse, .enter, .eq > span, .wave-hi { animation: none; }
+  .radio-pulse { transform: scale(1.5); opacity: 0.18 !important; }
   .reveal { opacity: 1; transform: none; transition: none; }
   html { scroll-behavior: auto; }
 }
