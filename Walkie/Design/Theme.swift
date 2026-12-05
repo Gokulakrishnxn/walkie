@@ -3,15 +3,29 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Walkie's design tokens: clean white, deep navy ink and a single sky-blue "signal" accent.
+/// Walkie's design tokens: a premium monochrome base (Apple's system greys, near-black ink)
+/// with one soft mint → lavender → pink "aurora" gradient as the accent.
 enum W {
-    static let bg     = Color.dynamic(light: 0xF3F7FB, dark: 0x0B1420)
-    static let card   = Color.dynamic(light: 0xFFFFFF, dark: 0x14202E)
-    static let ink    = Color.dynamic(light: 0x0E1B2B, dark: 0xEEF4FA)
-    static let muted  = Color.dynamic(light: 0x6B7A8C, dark: 0x8FA0B3)
-    static let line   = Color.dynamic(light: 0xDCE5EF, dark: 0x22303F)
-    static let signal = Color(hex: 0x2F80D1)
-    static let sky    = Color(hex: 0x4A97CF)
+    static let bg     = Color.dynamic(light: 0xF2F2F7, dark: 0x000000)
+    static let card   = Color.dynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
+    static let ink    = Color.dynamic(light: 0x0B0B0F, dark: 0xF5F5F7)
+    static let muted  = Color.dynamic(light: 0x6E6E73, dark: 0x98989D)
+    static let line   = Color.dynamic(light: 0xE5E5EA, dark: 0x2C2C2E)
+    /// Primary action colour: near-black, like the references' pill buttons.
+    static let signal = Color(hex: 0x111114)
+    static let sky    = Color(hex: 0xA99BD9)
+    static let night  = Color(hex: 0x000000)
+    static let night2 = Color(hex: 0x16161A)
+
+    static let mint     = Color(hex: 0xA6D8CC)
+    static let lavender = Color(hex: 0xA99BD9)
+    static let blush    = Color(hex: 0xE6B8D2)
+    static let lime     = Color(hex: 0xDDF2B0)
+
+    /// The aurora gradient used for hero headers and highlight cards.
+    static let aurora = LinearGradient(colors: [mint, lavender, blush], startPoint: .topLeading, endPoint: .bottomTrailing)
+    /// The glossy black of primary pill buttons.
+    static let gloss = LinearGradient(colors: [Color(hex: 0x3A3A40), Color(hex: 0x0B0B0F)], startPoint: .top, endPoint: .bottom)
     static let live   = Color(hex: 0x23B26D)
     static let danger = Color(hex: 0xE5484D)
 
