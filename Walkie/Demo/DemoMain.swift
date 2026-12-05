@@ -206,43 +206,55 @@ struct AuroraBackground: View {
 
 // MARK: - Talk
 
-/// A live room with one friend: who's on air, the clip thread, reactions and a hold-to-talk mic.
+/// A live walkie-talkie channel with one friend. Nothing is saved as a message:
+/// hold the button and your voice goes out; when they hold theirs, you hear them.
+/// Half duplex, like a real radio: one person talks at a time.
 struct TalkScreen: View {
     @Environment(DemoStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pressing = false
+    @State private var locked = false
     @State private var started: Date?
     @State private var micDenied = false
-    @State private var floats: [FloatingReaction] = []
 
     private let soft = Color.white.opacity(0.55)
-    private let reactions = ["👍", "❤️", "😂", "👋", "🙏"]
+
+    private enum Air { case clear, away, incoming, sending }
+
+    private func air(_ friend: DemoFriend) -> Air {
+        if pressing { return .sending }
+        if store.speaker == friend.id { return .incoming }
+        return friend.online ? .clear : .away
+    }
 
     var body: some View {
         let friend = store.channel
-        let playingIncoming = store.channelClips.contains { $0.id == store.playingClip && !$0.mine }
+        let state = air(friend)
 
         ZStack(alignment: .bottom) {
             W.night.ignoresSafeArea()
 
             VStack(spacing: 0) {
                 header.padding(.horizontal, 20).enter()
-                channelRow.padding(.top, 14).enter(0.05)
-                liveCard(friend, friendSpeaking: playingIncoming)
-                    .padding(.horizontal, 16).padding(.top, 16).enter(0.1)
-                thread(friend)
-                reactionBar.padding(.bottom, 12)
-                controls(friend).padding(.bottom, 10)
+                channelRow.padding(.top, 12).enter(0.05)
+                Spacer(minLength: 8)
+                radio(friend, state: state).enter(0.1)
+                Spacer(minLength: 8)
+                controls(friend, state: state).padding(.top, 8).padding(.bottom, 12).enter(0.15)
             }
-
-            ForEach(floats) { f in
-                FloatingEmoji(item: f) { floats.removeAll { $0.id == f.id } }
-            }
-            .allowsHitTesting(false)
         }
         .toolbarBackground(W.night, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .toolbarColorScheme(.dark, for: .tabBar)
+        // Demo only: the friend on the channel keys up now and then.
+        .task(id: store.channelId) {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(.random(in: 6...10)))
+                guard !Task.isCancelled, store.tab == .talk, !pressing, store.channel.online else { continue }
+                await store.receive(from: store.channelId, seconds: .random(in: 2.5...4.5))
+            }
+        }
+        .onChange(of: store.tab) { _, tab in if tab != .talk { end() } }
     }
 
     // MARK: Header and channels
@@ -251,19 +263,20 @@ struct TalkScreen: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Talk").font(.walkie(34, .bold)).foregroundStyle(.white)
-                Text("\(store.friends.filter(\.online).count) people on air").font(.walkie(14, .medium)).foregroundStyle(soft)
+                Text("\(store.friends.filter(\.online).count) friends on air").font(.walkie(14, .medium)).foregroundStyle(soft)
+                    .contentTransition(.numericText())
             }
             Spacer()
-            Button {} label: {
-                Image(systemName: "bell").font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
-                    .symbolEffect(.bounce, value: store.unreadTotal)
-                    .frame(width: 44, height: 44).background(.white.opacity(0.1), in: Circle())
-                    .overlay(alignment: .topTrailing) {
-                        if store.unreadTotal > 0 { Circle().fill(W.lime).frame(width: 9, height: 9).offset(x: -9, y: 9) }
-                    }
+            HStack(spacing: 6) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduceMotion)
+                Text("Connected").font(.walkie(13, .semibold))
             }
-            .buttonStyle(SpringPress())
-            .accessibilityLabel("Notifications")
+            .foregroundStyle(W.lime)
+            .padding(.horizontal, 12).frame(height: 34)
+            .background(W.lime.opacity(0.12), in: Capsule())
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -273,25 +286,27 @@ struct TalkScreen: View {
                 ForEach(store.friends) { f in
                     let on = f.id == store.channelId
                     Button {
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                            store.stopPlayback()
-                            store.channelId = f.id
-                        }
+                        guard !pressing else { return }
+                        #if canImport(UIKit)
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        #endif
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { store.switchChannel(to: f.id) }
                     } label: {
                         VStack(spacing: 6) {
-                            InitialAvatar(friend: f, size: 56)
+                            InitialAvatar(friend: f, size: 50)
                                 .clipShape(Circle())
                                 .padding(3)
                                 .overlay(Circle().stroke(on ? W.lime : .white.opacity(0.12), lineWidth: on ? 2.5 : 1))
                                 .overlay(alignment: .bottomTrailing) {
-                                    if f.online { Circle().fill(W.live).frame(width: 13, height: 13).overlay(Circle().stroke(W.night, lineWidth: 2.5)) }
+                                    if f.online { Circle().fill(W.live).frame(width: 12, height: 12).overlay(Circle().stroke(W.night, lineWidth: 2.5)) }
                                 }
                                 .scaleEffect(on ? 1 : 0.92)
+                                .opacity(f.online || on ? 1 : 0.55)
                             Text(f.name).font(.walkie(12, on ? .bold : .medium)).foregroundStyle(on ? .white : soft)
                         }
                     }
                     .buttonStyle(SpringPress())
-                    .accessibilityLabel("\(f.name)\(f.online ? ", online" : "")")
+                    .accessibilityLabel("Channel with \(f.name)\(f.online ? ", on air" : ", away")")
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
@@ -299,253 +314,161 @@ struct TalkScreen: View {
         }
     }
 
-    // MARK: Live card
+    // MARK: Radio display
 
-    private func liveCard(_ friend: DemoFriend, friendSpeaking: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Channel").font(.walkie(13, .medium)).foregroundStyle(W.ink.opacity(0.55))
-                    Text(friend.name).font(.walkie(28, .bold)).foregroundStyle(W.ink)
-                        .contentTransition(.opacity)
+    private func radio(_ friend: DemoFriend, state: Air) -> some View {
+        let tint: Color = switch state {
+        case .sending: W.lavender
+        case .incoming: W.lime
+        case .clear, .away: .white
+        }
+        let active = state == .sending || state == .incoming
+
+        return VStack(spacing: 0) {
+            ZStack {
+                RadioRings(color: tint, active: active)
+                Group {
+                    if state == .sending { MyAvatar(size: 128) }
+                    else { InitialAvatar(friend: friend, size: 128).clipShape(Circle()) }
+                }
+                .padding(4)
+                .overlay(Circle().stroke(active ? tint : .white.opacity(0.15), lineWidth: active ? 3 : 1))
+                .saturation(state == .away ? 0.2 : 1)
+                .opacity(state == .away ? 0.6 : 1)
+                .scaleEffect(active && !reduceMotion ? 1.04 : 1)
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
+                .id(state == .sending)
+            }
+            .frame(width: 300, height: 250)
+
+            Text(title(friend, state))
+                .font(.walkie(26, .bold)).foregroundStyle(.white)
+                .contentTransition(.opacity)
+                .padding(.top, 4)
+
+            Group {
+                if active {
+                    HStack(spacing: 10) {
+                        DancingBars(count: 14, active: true, color: tint, maxHeight: 22, barWidth: 3, spacing: 3)
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            let since = state == .sending ? started : store.speakerSince
+                            Text(Date.now.timeIntervalSince(since ?? .now).clipLength)
+                                .font(.walkie(15, .semibold)).monospacedDigit().foregroundStyle(tint)
+                        }
+                    }
+                    .transition(.opacity)
+                } else {
+                    Text(subtitle(friend, state))
+                        .font(.walkie(15, .medium)).foregroundStyle(soft)
+                        .transition(.opacity)
+                }
+            }
+            .frame(height: 26)
+            .padding(.top, 6)
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: state)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func title(_ friend: DemoFriend, _ state: Air) -> String {
+        switch state {
+        case .sending: "You're on air"
+        case .incoming: "\(friend.name) is talking"
+        case .clear: "Channel clear"
+        case .away: "\(friend.name) is away"
+        }
+    }
+
+    private func subtitle(_ friend: DemoFriend, _ state: Air) -> String {
+        switch state {
+        case .away: "They'll hear you when they're back"
+        default: "\(friend.name) is listening"
+        }
+    }
+
+    // MARK: Controls
+
+    private func controls(_ friend: DemoFriend, state: Air) -> some View {
+        let busy = state == .incoming
+        return VStack(spacing: 14) {
+            Text(hint(friend, busy: busy))
+                .font(.walkie(13, .medium)).foregroundStyle(soft)
+                .contentTransition(.opacity)
+            HStack {
+                roundButton(locked ? "lock.fill" : "lock.open", label: locked ? "Unlock talk" : "Lock to talk hands-free", on: locked) {
+                    if locked { end() } else if !busy { locked = true; begin() }
                 }
                 Spacer()
-                HStack(spacing: 6) {
-                    LiveDot(color: pressing ? W.lavender : W.lime, size: 7)
-                    Text(pressing ? "On air" : "Live").font(.walkie(13, .bold))
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12).frame(height: 30)
-                .background(W.ink, in: Capsule())
-            }
-
-            HStack(spacing: 14) {
-                person(label: "You", state: pressing ? "Speaking" : "Listening", speaking: pressing) { MyAvatar(size: 52) }
-                person(label: friend.name, state: friendSpeaking ? "Speaking" : (friend.online ? "Listening" : "Away"), speaking: friendSpeaking) {
-                    InitialAvatar(friend: friend, size: 52).clipShape(Circle())
-                }
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 6) {
-                    DancingBars(count: 9, active: pressing || friendSpeaking, color: W.ink, maxHeight: 26, barWidth: 3, spacing: 3)
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        Text(pressing ? Date.now.timeIntervalSince(started ?? .now).clipLength : "0:00")
-                            .font(.walkie(15, .bold)).monospacedDigit().foregroundStyle(W.ink)
-                    }
+                pushToTalk(friend, busy: busy)
+                Spacer()
+                roundButton(store.output == 0 ? "speaker.wave.2.fill" : "ear", label: store.output == 0 ? "Speaker on" : "Earpiece", on: false) {
+                    withAnimation(.snappy) { store.output = store.output == 0 ? 1 : 0 }
                 }
             }
-        }
-        .padding(18)
-        .background(W.lime, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: pressing)
-    }
-
-    private func person<A: View>(label: String, state: String, speaking: Bool, @ViewBuilder avatar: () -> A) -> some View {
-        HStack(spacing: 10) {
-            avatar()
-                .padding(2)
-                .overlay(Circle().stroke(W.ink, lineWidth: speaking ? 2 : 0))
-                .scaleEffect(speaking && !reduceMotion ? 1.06 : 1)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(label).font(.walkie(15, .bold)).lineLimit(1)
-                Text(state).font(.walkie(12, .medium)).opacity(0.6)
-            }
-            .foregroundStyle(W.ink)
+            .padding(.horizontal, 30)
         }
     }
 
-    // MARK: Clip thread
-
-    private func thread(_ friend: DemoFriend) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
-                    Text("Today").font(.walkie(12, .medium)).foregroundStyle(soft)
-                        .padding(.horizontal, 10).frame(height: 24)
-                        .background(.white.opacity(0.08), in: Capsule())
-                        .padding(.bottom, 4)
-                    ForEach(store.channelClips) { clip in
-                        bubble(clip, friend: friend)
-                            .id(clip.id)
-                            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-                    }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 14)
-            }
-            .clipped()
-            .onAppear { scrollToEnd(proxy, animated: false) }
-            .onChange(of: store.channelId) { scrollToEnd(proxy, animated: false) }
-            .onChange(of: store.channelClips.count) { scrollToEnd(proxy, animated: true) }
-        }
+    private func hint(_ friend: DemoFriend, busy: Bool) -> String {
+        if micDenied { return "Allow the microphone in Settings to talk" }
+        if busy { return "Wait for \(friend.name) to finish" }
+        if locked { return "Locked on air · tap the lock to stop" }
+        return pressing ? "Let go to stop" : "Hold to talk"
     }
 
-    private func scrollToEnd(_ proxy: ScrollViewProxy, animated: Bool) {
-        guard let last = store.channelClips.last?.id else { return }
-        if animated { withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { proxy.scrollTo(last, anchor: .bottom) } }
-        else { proxy.scrollTo(last, anchor: .bottom) }
-    }
-
-    @ViewBuilder
-    private func bubble(_ clip: DemoClip, friend: DemoFriend) -> some View {
-        if let emoji = clip.emoji {
-            emojiBubble(emoji, mine: clip.mine, friend: friend)
-        } else {
-            clipBubble(clip, friend: friend)
-        }
-    }
-
-    private func emojiBubble(_ emoji: String, mine: Bool, friend: DemoFriend) -> some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            if mine { Spacer() } else { InitialAvatar(friend: friend, size: 30).clipShape(Circle()) }
-            Text(emoji).font(.system(size: 54))
-                .accessibilityLabel(mine ? "You sent \(emoji)" : "\(friend.name) sent \(emoji)")
-            if !mine { Spacer() }
-        }
-    }
-
-    private func clipBubble(_ clip: DemoClip, friend: DemoFriend) -> some View {
-        let playing = store.playingClip == clip.id
-        let ink = Color(hex: 0x0B0B0F)
-        return HStack(alignment: .bottom, spacing: 8) {
-            if clip.mine { Spacer(minLength: 56) }
-            else { InitialAvatar(friend: friend, size: 30).clipShape(Circle()) }
-
-            HStack(spacing: 10) {
-                Button { store.togglePlay(clip) } label: {
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(clip.mine ? .white : ink)
-                        .frame(width: 34, height: 34)
-                        .background(clip.mine ? ink : .white, in: Circle())
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .buttonStyle(SpringPress())
-                .accessibilityLabel(playing ? "Pause clip" : "Play \(clip.mine ? "your" : friend.name + "'s") clip")
-
-                ClipWave(seed: clip.id.hashValue, progress: playing ? store.playProgress : 0,
-                         base: clip.mine ? ink.opacity(0.3) : .white.opacity(0.3),
-                         fill: clip.mine ? ink : .white)
-                    .frame(width: 110, height: 26)
-
-                Text(clip.duration.clipLength).font(.walkie(12, .medium)).monospacedDigit()
-                    .foregroundStyle(clip.mine ? ink.opacity(0.6) : soft)
-            }
-            .padding(.leading, 6).padding(.trailing, 14).padding(.vertical, 6)
-            .background {
-                if clip.mine {
-                    UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 22, bottomTrailingRadius: 6, topTrailingRadius: 22, style: .continuous)
-                        .fill(W.aurora)
-                } else {
-                    UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 6, bottomTrailingRadius: 22, topTrailingRadius: 22, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                        .overlay(UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 6, bottomTrailingRadius: 22, topTrailingRadius: 22, style: .continuous)
-                            .stroke(.white.opacity(0.1), lineWidth: 1))
-                }
-            }
-            .environment(\.colorScheme, .dark)
-
-            if !clip.mine { Spacer(minLength: 56) }
-        }
-    }
-
-    // MARK: Reactions and controls
-
-    private var reactionBar: some View {
-        HStack(spacing: 4) {
-            ForEach(Array(reactions.enumerated()), id: \.offset) { i, emoji in
-                Button { react(emoji, index: i) } label: {
-                    Text(emoji).font(.system(size: 24)).frame(width: 46, height: 42)
-                }
-                .buttonStyle(SpringPress())
-                .accessibilityLabel("React \(emoji)")
-            }
-        }
-        .padding(.horizontal, 6)
-        .background(.white.opacity(0.08), in: Capsule())
-        .overlay(Capsule().stroke(.white.opacity(0.08), lineWidth: 1))
-    }
-
-    private func react(_ emoji: String, index: Int) {
-        #if canImport(UIKit)
-        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        #endif
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { store.sendEmoji(emoji) }
-        guard !reduceMotion else { return }
-        floats.append(FloatingReaction(emoji: emoji, x: CGFloat(index - 2) * 50 + .random(in: -10...10)))
-    }
-
-    private func controls(_ friend: DemoFriend) -> some View {
-        HStack {
-            roundButton("gobackward", label: "Replay latest") {
-                if let clip = store.latestClip { store.togglePlay(clip) }
-            }
-            Spacer()
-            mic(friend)
-            Spacer()
-            roundButton(store.output == 0 ? "speaker.wave.2.fill" : "ear", label: store.output == 0 ? "Speaker on" : "Earpiece") {
-                withAnimation(.snappy) { store.output = store.output == 0 ? 1 : 0 }
-            }
-        }
-        .padding(.horizontal, 36)
-        .overlay(alignment: .top) {
-            Text(micDenied ? "Allow the microphone in Settings to talk" : (pressing ? "Release to send" : "Hold to talk"))
-                .font(.walkie(12, .medium)).foregroundStyle(soft)
-                .offset(y: -18)
-                .contentTransition(.opacity)
-        }
-        .padding(.top, 20)
-    }
-
-    private func roundButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+    private func roundButton(_ symbol: String, label: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(.white)
-                .frame(width: 56, height: 56)
-                .background(.white.opacity(0.1), in: Circle())
+            Image(systemName: symbol).font(.system(size: 19, weight: .medium))
+                .foregroundStyle(on ? Color(hex: 0x0B0B0F) : .white)
+                .frame(width: 58, height: 58)
+                .background(on ? AnyShapeStyle(W.lavender) : AnyShapeStyle(.white.opacity(0.1)), in: Circle())
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(SpringPress())
         .accessibilityLabel(label)
     }
 
-    private func mic(_ friend: DemoFriend) -> some View {
-        ZStack {
-            if pressing && !reduceMotion {
-                TimelineView(.animation) { tl in
-                    let t = tl.date.timeIntervalSinceReferenceDate
-                    ZStack {
-                        ForEach(0..<3, id: \.self) { i in
-                            let phase = (t / 1.4 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
-                            Circle().fill(W.lavender)
-                                .frame(width: 88, height: 88)
-                                .scaleEffect(1 + phase * 0.9)
-                                .opacity(0.5 * (1 - phase))
-                        }
-                    }
-                }
-            }
+    private func pushToTalk(_ friend: DemoFriend, busy: Bool) -> some View {
+        let ink = Color(hex: 0x0B0B0F)
+        return ZStack {
             Circle()
-                .fill(pressing ? W.lavender : .white)
-                .frame(width: 88, height: 88)
-                .overlay(Image(systemName: "mic.fill").font(.system(size: 30, weight: .medium)).foregroundStyle(pressing ? .white : W.ink))
-                .shadow(color: (pressing ? W.lavender : .white).opacity(0.35), radius: 20, y: 6)
-                .breathe(!pressing)
-                .scaleEffect(pressing ? 0.92 : 1)
+                .fill(pressing ? AnyShapeStyle(W.lavender) : AnyShapeStyle(W.gloss))
+                .overlay(Circle().stroke(.white.opacity(pressing ? 0.0 : 0.18), lineWidth: 1))
+                .overlay {
+                    VStack(spacing: 4) {
+                        Image(systemName: pressing ? "waveform" : "mic.fill")
+                            .font(.system(size: 26, weight: .semibold))
+                            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: pressing && !reduceMotion)
+                            .contentTransition(.symbolEffect(.replace))
+                        Text(pressing ? "ON AIR" : "PUSH").font(.system(size: 9, weight: .heavy)).tracking(1.6)
+                    }
+                    .foregroundStyle(pressing ? ink : .white)
+                }
+                .frame(width: 96, height: 96)
+                .shadow(color: (pressing ? W.lavender : .black).opacity(pressing ? 0.6 : 0.5), radius: pressing ? 24 : 12, y: 6)
+                .breathe(!pressing && !busy, color: W.lavender)
+                .scaleEffect(pressing ? 0.93 : 1)
+                .opacity(busy ? 0.4 : 1)
                 .animation(.spring(response: 0.25, dampingFraction: 0.55), value: pressing)
                 .gesture(
                     DragGesture(minimumDistance: 0)
-                        .onChanged { _ in if !pressing && store.tab == .talk { begin() } }
-                        .onEnded { _ in end() }
+                        .onChanged { _ in if !pressing && !busy && !locked && store.tab == .talk { begin() } }
+                        .onEnded { _ in if !locked { end() } }
                 )
-                .accessibilityLabel("Hold to talk to \(friend.name)")
+                .accessibilityLabel(busy ? "\(friend.name) is talking" : "Hold to talk to \(friend.name)")
                 .accessibilityAddTraits(.isButton)
         }
-        .frame(width: 150, height: 96)
+        .frame(width: 130, height: 104)
     }
 
     private func begin() {
-        pressing = true
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+            pressing = true
+            store.transmitting = true
+        }
         started = .now
         #if canImport(UIKit)
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
         #endif
         Task {
             let ok = await store.startTalking()
@@ -555,64 +478,55 @@ struct TalkScreen: View {
     }
 
     private func end() {
+        locked = false
         guard pressing else { return }
-        pressing = false
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+            pressing = false
+            store.transmitting = false
+        }
         started = nil
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { store.stopTalking() }
+        store.stopTalking()
+        if store.rogerBeep { Beep.roger() }
         #if canImport(UIKit)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         #endif
+        // Demo only: the friend answers back a moment later.
+        let id = store.channelId
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            if store.channel.online, store.tab == .talk { await store.receive(from: id, seconds: .random(in: 2...4)) }
+        }
     }
 }
 
-/// Static waveform for a clip bubble; bars fill left to right as it plays.
-private struct ClipWave: View {
-    let seed: Int
-    var progress: Double
-    var base: Color
-    var fill: Color
+/// Concentric radio rings: faint and still when the channel is quiet, pulsing outward
+/// in the speaker's colour while someone is on air.
+private struct RadioRings: View {
+    var color: Color
+    var active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GeometryReader { g in
-            let count = 22
-            let gap: CGFloat = 2.5
-            let w = (g.size.width - gap * CGFloat(count - 1)) / CGFloat(count)
-            HStack(spacing: gap) {
-                ForEach(0..<count, id: \.self) { i in
-                    let s = Double(abs(seed % 97)) * 0.13
-                    let h = 0.25 + 0.75 * abs(sin(Double(i) * 0.9 + s) * cos(Double(i) * 0.37 + s * 0.5))
-                    Capsule()
-                        .fill(Double(i) / Double(count) < progress ? fill : base)
-                        .frame(width: w, height: max(3, g.size.height * h))
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !active || reduceMotion)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            ZStack {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().stroke(.white.opacity(0.07 - Double(i) * 0.015), lineWidth: 1)
+                        .frame(width: 170 + CGFloat(i) * 56, height: 170 + CGFloat(i) * 56)
+                }
+                if active {
+                    ForEach(0..<4, id: \.self) { i in
+                        let phase = reduceMotion ? 0.3 : (t / 1.8 + Double(i) / 4).truncatingRemainder(dividingBy: 1)
+                        Circle().fill(color.opacity(0.32 * (1 - phase)))
+                            .frame(width: 136, height: 136)
+                            .scaleEffect(1 + phase * 1.15)
+                    }
+                    Circle().fill(RadialGradient(colors: [color.opacity(0.35), .clear], center: .center, startRadius: 40, endRadius: 150))
+                        .frame(width: 300, height: 300)
                 }
             }
-            .frame(maxHeight: .infinity)
         }
         .accessibilityHidden(true)
-    }
-}
-
-private struct FloatingReaction: Identifiable {
-    let id = UUID()
-    let emoji: String
-    let x: CGFloat
-}
-
-/// An emoji that drifts up from the reaction bar and fades out.
-private struct FloatingEmoji: View {
-    let item: FloatingReaction
-    let done: () -> Void
-    @State private var up = false
-
-    var body: some View {
-        Text(item.emoji).font(.system(size: 38))
-            .offset(x: item.x + (up ? .random(in: -24...24) : 0), y: up ? -360 : -150)
-            .scaleEffect(up ? 1.3 : 0.6)
-            .opacity(up ? 0 : 1)
-            .onAppear {
-                withAnimation(.easeOut(duration: 1.3)) { up = true }
-                Task { try? await Task.sleep(for: .seconds(1.35)); done() }
-            }
     }
 }
 

@@ -2,6 +2,7 @@ import SwiftUI
 import Observation
 #if canImport(UIKit)
 import UIKit
+import AudioToolbox
 #endif
 
 // MARK: - Demo data
@@ -33,11 +34,8 @@ final class DemoStore {
     var clips: [DemoClip] = DemoFriend.samples.flatMap { f in
         [DemoClip(friendId: f.id, mine: false, duration: max(2, f.lastLength - 2), url: nil),
          DemoClip(friendId: f.id, mine: true, duration: 4, url: nil),
-         DemoClip(friendId: f.id, mine: false, duration: 0, url: nil, emoji: "😂"),
          DemoClip(friendId: f.id, mine: false, duration: f.lastLength, url: nil)]
     }
-    var playingClip: UUID?
-    var playProgress: Double = 0
     private var refreshCount = 1
 
     // Settings
@@ -74,10 +72,15 @@ final class DemoStore {
                                   lastLength: 0, note: "Added just now"))
     }
 
-    // MARK: Talking
+    // MARK: Live channel
+
+    /// The friend whose voice is coming through the open channel right now, if any.
+    var speaker: DemoFriend.ID?
+    var speakerSince: Date?
+    /// True while you hold the talk button (or have it locked).
+    var transmitting = false
 
     func startTalking() async -> Bool {
-        stopPlayback()
         guard await audio.requestMicrophone() else { return false }
         do { try audio.startRecording(); return true } catch { return false }
     }
@@ -87,34 +90,31 @@ final class DemoStore {
         clips.append(DemoClip(friendId: channelId, mine: true, duration: clip.duration, url: clip.url))
     }
 
-    /// The newest clip on the open channel: yours if you just talked, else the friend's sample.
-    var latestClip: DemoClip? { clips.last { $0.friendId == channelId && $0.emoji == nil } }
-
-    func sendEmoji(_ emoji: String) {
-        clips.append(DemoClip(friendId: channelId, mine: true, duration: 0, url: nil, emoji: emoji))
+    /// Demo stand-in for a live transmission: `friend` talks on the channel for a few
+    /// seconds. Half duplex, like a real walkie-talkie: nothing comes in while you talk.
+    func receive(from id: DemoFriend.ID, seconds: Double) async {
+        guard speaker == nil, !transmitting, id == channelId else { return }
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { speaker = id; speakerSince = .now }
+        #if canImport(UIKit)
+        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+        #endif
+        try? await Task.sleep(for: .seconds(seconds))
+        guard speaker == id else { return }
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { speaker = nil; speakerSince = nil }
+        if let i = friends.firstIndex(where: { $0.id == id }) { friends[i].unread = 0 }
+        if rogerBeep { Beep.roger() }
     }
-    var channelClips: [DemoClip] { clips.filter { $0.friendId == channelId } }
 
-    func togglePlay(_ clip: DemoClip) {
-        if playingClip == clip.id { stopPlayback(); return }
-        stopPlayback()
-        playingClip = clip.id
-        if let i = friends.firstIndex(where: { $0.id == clip.friendId }) { friends[i].unread = 0 }
-        let length = max(clip.duration, 1)
-        if let url = clip.url, let data = try? Data(contentsOf: url) {
-            try? audio.play(data, id: clip.id) { [weak self] in self?.stopPlayback() }
-        }
-        withAnimation(.linear(duration: length)) { playProgress = 1 }
-        Task {
-            try? await Task.sleep(for: .seconds(length))
-            if playingClip == clip.id { stopPlayback() }
-        }
+    func switchChannel(to id: DemoFriend.ID) {
+        speaker = nil
+        speakerSince = nil
+        channelId = id
+        if let i = friends.firstIndex(where: { $0.id == id }) { friends[i].unread = 0 }
     }
 
     func stopPlayback() {
         audio.stopPlayback()
-        playingClip = nil
-        withAnimation(.easeOut(duration: 0.2)) { playProgress = 0 }
+        speaker = nil
     }
 
     /// Pull-to-refresh: in demo mode, pretend the server delivered a fresh clip
@@ -174,8 +174,6 @@ struct DemoClip: Identifiable, Hashable {
     let mine: Bool
     let duration: TimeInterval
     let url: URL?
-    /// Set for an emoji message instead of a voice clip.
-    var emoji: String? = nil
 }
 
 // MARK: - Illustrated avatars
@@ -573,5 +571,14 @@ extension Font {
         default: w = weight
         }
         return .system(size: size, weight: w)
+    }
+}
+
+/// The short "over" chirp a walkie-talkie makes when someone lets go of the button.
+enum Beep {
+    static func roger() {
+        #if canImport(UIKit)
+        AudioServicesPlaySystemSound(1113)
+        #endif
     }
 }
